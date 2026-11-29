@@ -55,7 +55,9 @@
     try { state.api.set_lang(UMi18n.getLang()); } catch (e) {}
     try {
       const info = await state.api.get_app_info();
-      $("#footer-version").textContent = info.version;
+      const ver = $("#footer-version");
+      ver.textContent = info.version;
+      ver.classList.toggle("is-dev", /-dev/.test(info.version));   // dev build: not a release
       const a = $("#footer-author");
       a.textContent = info.author_name;
       a.href = info.author_url;

@@ -80,9 +80,14 @@ python main.py
 ```
 UsageMonitor/
 ├── main.py               # Punkt wejścia — tworzy okno pywebview
-├── requirements.txt
-├── version.txt           # Metadane wersji dla PyInstallera
-├── build.ps1             # Skrypt budowania dla Windows (jedna komenda)
+├── requirements.txt      # Zależności aplikacji
+├── requirements-build.txt  # Narzędzia builda (przypięty PyInstaller)
+├── UsageMonitor.spec     # Konfiguracja PyInstallera
+├── build.ps1             # Build dev (lokalnie) / build wydania (GitHub Actions)
+├── .github/
+│   ├── workflows/release.yml   # Build + szkic wydania po pushu tagu vX.Y.Z
+│   ├── scripts/release_notes.py  # Walidacja changelogu z tagu
+│   └── dependabot.yml
 ├── assets/               # Ikona aplikacji
 ├── core/
 │   ├── api.py            # Most JS <-> Python (js_api)
@@ -146,15 +151,72 @@ sieci lub błąd API nie pokazuje niczego.
 ### Budowanie pliku wykonywalnego
 
 ```powershell
-.\build.ps1
+powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-Skrypt sam wykrywa Pythona, pyta o numer wersji, instaluje zależności oraz PyInstallera, kompiluje
-jednoplikowy program dla Windows (dołączając katalog `web/` i backend pywebview) i zapisuje wynik do
-`exec/UsageMonitor-{wersja}.exe`.
+Lokalnie skrypt buduje wyłącznie **wersję deweloperską**, wyraźnie oznaczoną. Numer wersji bierze z
+`APP_VERSION` w `core/__init__.py` (jedyne źródło prawdy, build go nie zmienia). Oznaczenie dev
+pojawia się:
 
-> Jeśli PowerShell blokuje uruchamianie skryptów, wykonaj jednorazowo:
-> `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`
+- w nazwie pliku: `exec/UsageMonitor-v2.0.2-dev-<commit>[-dirty].exe`;
+- w aplikacji: `v2.0.2-dev+<commit>` w stopce (wyróżnione), w raportach i w tytule okna z dopiskiem `[DEV]`;
+- we właściwościach pliku: opis „(DEV build)”, flaga pre-release, commit w komentarzu.
+
+`dirty` oznacza niezacommitowane zmiany w śledzonych plikach. Uruchomienie ze źródeł
+(`python main.py`) też liczy się jako dev. Sprawdzanie aktualizacji wysyła zawsze czyste `APP_VERSION`.
+
+### Wydawanie wersji
+
+Wydanie buduje tylko GitHub Actions ([.github/workflows/release.yml](.github/workflows/release.yml)),
+po wypchnięciu **adnotowanego** tagu `vX.Y.Z`. Treść tagu to changelog i jednocześnie opis wydania.
+Workflow tworzy **szkic** wydania, który publikujesz ręcznie po sprawdzeniu pliku.
+
+1. Podnieś `APP_VERSION` w `core/__init__.py`, zrób commit i push na `main`.
+2. Napisz changelog do `notes.md` i sprawdź go:
+   `python .github/scripts/release_notes.py v2.0.3 --file notes.md`
+3. `git tag -a v2.0.3 --cleanup=whitespace -F notes.md`, potem `git push origin v2.0.3`
+4. Gdy workflow się zazieleni: sprawdź szkic, a potem kliknij *Publish release*.
+
+Workflow sprawdza, że tag zgadza się z `APP_VERSION` i wskazuje commit leżący na `main`, oraz waliduje
+changelog. Potem buduje `UsageMonitor-v2.0.3.exe` z sumą `.sha256` i atestacją pochodzenia (Sigstore).
+Opublikowanego wydania nie nadpisuje, odświeża tylko szkic.
+
+> **Pułapka:** `git tag -a -F notes.md` domyślnie (`--cleanup=strip`) usuwa linie zaczynające się od
+> `#`, czyli wszystkie nagłówki. Zawsze używaj `--cleanup=whitespace`.
+
+Format changelogu: sekcje są opcjonalne, ale muszą wystąpić w tej kolejności i takie same w obu
+językach. Punkty zaczynają się od `* `.
+
+```markdown
+# [v2.0.3]
+
+## Polski
+
+### Zmiany krytyczne
+* …
+### Nowości
+* …
+### Poprawki
+* …
+
+---
+
+## English
+
+### Critical changes
+* …
+### New features
+* …
+### Fixes
+* …
+```
+
+Weryfikacja pobranego pliku:
+
+```bash
+sha256sum -c UsageMonitor-v2.0.3.exe.sha256
+gh attestation verify UsageMonitor-v2.0.3.exe -R MowMiMazur/UsageMonitor
+```
 
 ### Licencja
 
@@ -229,9 +291,14 @@ python main.py
 ```
 UsageMonitor/
 ├── main.py               # Entry point — creates the pywebview window
-├── requirements.txt
-├── version.txt           # PyInstaller version metadata
-├── build.ps1             # One-command Windows build script
+├── requirements.txt      # App dependencies
+├── requirements-build.txt  # Build tools (pinned PyInstaller)
+├── UsageMonitor.spec     # PyInstaller configuration
+├── build.ps1             # Dev build (local) / release build (GitHub Actions)
+├── .github/
+│   ├── workflows/release.yml   # Build + draft release on a vX.Y.Z tag push
+│   ├── scripts/release_notes.py  # Validates the changelog in the tag
+│   └── dependabot.yml
 ├── assets/               # App icon
 ├── core/
 │   ├── api.py            # JS <-> Python bridge (js_api)
@@ -293,15 +360,50 @@ offline machine or an API error shows nothing.
 ### Building an executable
 
 ```powershell
-.\build.ps1
+powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-Auto-detects Python, asks for a version, installs dependencies + PyInstaller, compiles a single-file
-Windows executable (bundling `web/` and the pywebview backend), and writes it to
-`exec/UsageMonitor-{version}.exe`.
+Locally the script builds a **development build** only, clearly marked. The version number comes
+from `APP_VERSION` in `core/__init__.py` (the single source of truth, never changed by the build).
+The dev mark shows:
 
-> If PowerShell blocks script execution, run once:
-> `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`
+- in the file name: `exec/UsageMonitor-v2.0.2-dev-<commit>[-dirty].exe`;
+- in the app: `v2.0.2-dev+<commit>` in the footer (highlighted), in reports, and in the window title with `[DEV]`;
+- in the file properties: "(DEV build)" description, pre-release flag, the commit in the comments.
+
+`dirty` means uncommitted changes to tracked files. Running from source (`python main.py`) also
+counts as dev. The update check always sends the plain `APP_VERSION`.
+
+### Releasing
+
+Releases are built only by GitHub Actions
+([.github/workflows/release.yml](.github/workflows/release.yml)) after an **annotated** `vX.Y.Z` tag is
+pushed. The tag message is the changelog and the release description. The workflow creates a
+**draft** release, which you publish by hand after checking the file.
+
+1. Bump `APP_VERSION` in `core/__init__.py`, commit, and push to `main`.
+2. Write the changelog to `notes.md` and check it:
+   `python .github/scripts/release_notes.py v2.0.3 --file notes.md`
+3. `git tag -a v2.0.3 --cleanup=whitespace -F notes.md`, then `git push origin v2.0.3`
+4. Once the workflow is green: review the draft, then press *Publish release*.
+
+The workflow checks that the tag matches `APP_VERSION` and points at a commit on `main`, and
+validates the changelog. It then builds `UsageMonitor-v2.0.3.exe` with a `.sha256` checksum and a
+build-provenance attestation (Sigstore). It never overwrites a published release; it only refreshes
+a draft.
+
+> **Pitfall:** `git tag -a -F notes.md` (default `--cleanup=strip`) drops every line starting with
+> `#`, i.e. all headings. Always pass `--cleanup=whitespace`.
+
+Changelog format: see the template in the Polish section above. Sections are optional, but must
+appear in that order and be the same in both languages. Bullets start with `* `.
+
+Verifying a download:
+
+```bash
+sha256sum -c UsageMonitor-v2.0.3.exe.sha256
+gh attestation verify UsageMonitor-v2.0.3.exe -R MowMiMazur/UsageMonitor
+```
 
 ### License
 

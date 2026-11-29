@@ -2,14 +2,14 @@ import webview
 
 from core.api import Api
 from core.utils import resource_path
-from core.constants import APP_NAME, get_full_version, WINDOW_WIDTH, WINDOW_HEIGHT
+from core.constants import APP_NAME, IS_DEV, get_full_version, WINDOW_WIDTH, WINDOW_HEIGHT
 
 
 def main():
     api = Api()
 
     window = webview.create_window(
-        title=f"{APP_NAME} {get_full_version()}",
+        title=f"{APP_NAME} {get_full_version()}" + (" [DEV]" if IS_DEV else ""),
         url=resource_path("web/index.html"),
         js_api=api,
         width=WINDOW_WIDTH,

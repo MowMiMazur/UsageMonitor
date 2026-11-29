@@ -1,203 +1,234 @@
-$ErrorActionPreference = "Stop"
-Set-Location $PSScriptRoot
+<#
+    UsageMonitor - build script.
 
-function Write-Header {
-    Write-Host ""
-    Write-Host "  +--------------------------------------+" -ForegroundColor Cyan
-    Write-Host "  |    UsageMonitor -- Build Tool        |" -ForegroundColor Cyan
-    Write-Host "  +--------------------------------------+" -ForegroundColor Cyan
-    Write-Host ""
-}
+    Run locally, it builds a DEVELOPMENT executable:
+        powershell -ExecutionPolicy Bypass -File build.ps1
 
-function Write-Step([string]$text) { Write-Host "  $text" -ForegroundColor Cyan }
-function Write-OK([string]$text)   { Write-Host "  $text" -ForegroundColor Green }
-function Write-Warn([string]$text) { Write-Host "  $text" -ForegroundColor Yellow }
-function Write-Err([string]$text)  { Write-Host "  $text" -ForegroundColor Red }
+    The version is read from core/__init__.py (APP_VERSION) and never changed
+    here. A dev build is marked everywhere it shows:
+      - file name        exec/UsageMonitor-v<version>-dev-<commit>[-dirty].exe
+      - in the app       "v<version>-dev+<commit>" in the footer (highlighted),
+                         in the window title (plus "[DEV]") and in reports
+      - file properties  "(DEV build)" description, pre-release flag, commit
+    "dirty" means the working tree had uncommitted changes to tracked files.
 
-# --------------------------------------------------------------
-# WYKRYWANIE PYTHONA
-# --------------------------------------------------------------
-function Find-Python {
-    foreach ($cmd in @("python", "python3")) {
-        $found = Get-Command $cmd -ErrorAction SilentlyContinue
-        if ($found) {
-            $ver = & $found.Source --version 2>&1
-            if ($ver -match "Python 3") { return $found.Source }
-        }
-    }
-    $searchRoots = @(
-        "$env:LOCALAPPDATA\Programs\Python",
-        "$env:APPDATA\Python",
-        "C:\Python*",
-        "C:\Program Files\Python*",
-        "C:\Program Files (x86)\Python*"
-    )
-    foreach ($root in $searchRoots) {
-        $hits = Get-Item $root -ErrorAction SilentlyContinue
-        foreach ($hit in $hits) {
-            $exe = Join-Path $hit.FullName "python.exe"
-            if (Test-Path $exe) {
-                $ver = & $exe --version 2>&1
-                if ($ver -match "Python 3") { return $exe }
-            }
-        }
-    }
-    return $null
-}
+    Release executables are built only by GitHub Actions
+    (.github/workflows/release.yml), which runs this script with -Release.
 
-# --------------------------------------------------------------
-# ODCZYT AKTUALNEJ WERSJI Z version.txt
-# --------------------------------------------------------------
-function Get-CurrentVersion {
-    if (-not (Test-Path "version.txt")) { return "1.0.0" }
-    $content = Get-Content "version.txt" -Raw
-    if ($content -match "FileVersion'\s*,\s*'([\d.]+)'") {
-        return $Matches[1]
-    }
-    return "1.0.0"
-}
+    -Release       release build (plain version, no dev marks). Refused outside
+                   GitHub Actions and on a dirty tree.
+#>
 
-# --------------------------------------------------------------
-# AKTUALIZACJA version.txt
-# --------------------------------------------------------------
-function Update-VersionFile([string]$version) {
-    $parts  = $version -split "\."
-    $tuple  = "($($parts[0]),$($parts[1]),$($parts[2]),0)"
-    $content = Get-Content "version.txt" -Raw
-
-    $content = $content -replace 'filevers=\(\d+,\d+,\d+,\d+\)', "filevers=$tuple"
-    $content = $content -replace 'prodvers=\(\d+,\d+,\d+,\d+\)', "prodvers=$tuple"
-
-    # Podmien wartosc FileVersion string
-    $content = [regex]::Replace(
-        $content,
-        "(StringStruct\('FileVersion'\s*,\s*')[^']*(')",
-        "`${1}$version`${2}"
-    )
-
-    Set-Content "version.txt" $content -Encoding UTF8 -NoNewline
-    Write-OK "version.txt zaktualizowany -> $version"
-}
-
-# --------------------------------------------------------------
-# AKTUALIZACJA WERSJI W GUI (core/constants.py)
-# --------------------------------------------------------------
-function Update-ConstantsVersion([string]$version) {
-    $path = "core\constants.py"
-    if (-not (Test-Path $path)) { Write-Warn "Nie znaleziono $path -- pominieto"; return }
-    $content = Get-Content $path -Raw
-    $content = [regex]::Replace($content, '(?m)^(VERSION\s*=\s*")[^"]*(")', "`${1}$version`${2}")
-    [System.IO.File]::WriteAllText((Resolve-Path $path), $content, (New-Object System.Text.UTF8Encoding($false)))
-    Write-OK "core/constants.py zaktualizowany -> $version"
-}
-
-# ==============================================================
-# GLOWNA LOGIKA
-# ==============================================================
-Write-Header
-
-Write-Step "[0/4] Szukanie interpretera Python..."
-$python = Find-Python
-if (-not $python) {
-    Write-Err "Nie znaleziono Pythona 3. Zainstaluj Python i dodaj do PATH."
-    exit 1
-}
-$pyVersion = & $python --version 2>&1
-Write-OK "Znaleziono: $python  ($pyVersion)"
-
-Write-Host ""
-$currentVersion = Get-CurrentVersion
-Write-Warn "Aktualna wersja: $currentVersion"
-$inputVersion = Read-Host "  Podaj nowa wersje (Enter = zachowaj $currentVersion)"
-if ([string]::IsNullOrWhiteSpace($inputVersion)) {
-    $inputVersion = $currentVersion
-}
-if ($inputVersion -notmatch "^\d+\.\d+\.\d+$") {
-    Write-Err "Blad: wersja musi miec format X.Y.Z (np. 1.2.3)"
-    exit 1
-}
-$version = $inputVersion
-Write-Host ""
-Write-Warn "Budowanie wersji: $version"
-Write-Host ""
-
-Update-VersionFile $version
-Update-ConstantsVersion $version
-
-# --- [1/4] Instalacja zaleznosci ---
-Write-Step "[1/4] Instalacja zaleznosci..."
-
-& $python -m pip install -r requirements.txt --quiet
-if ($LASTEXITCODE -ne 0) { Write-Err "Blad przy instalacji requirements.txt"; exit 1 }
-Write-OK "requirements.txt -- OK"
-
-& $python -m pip install --upgrade pyinstaller --quiet
-if ($LASTEXITCODE -ne 0) { Write-Err "Blad przy instalacji PyInstaller"; exit 1 }
-Write-OK "PyInstaller -- OK"
-
-# --- [2/4] Kompilacja ---
-Write-Step "[2/4] Kompilacja PyInstaller..."
-
-# UWAGA: nie uzywamy --collect-all=webview. Ta flaga wymusza import KAZDEGO backendu
-# pywebview (qt / gtk / cef). Jesli na maszynie budujacej jest zainstalowane PyQt,
-# PySide albo cefpython3, PyInstaller wciaga caly ten stos do .exe - mimo ze aplikacja
-# na sztywno startuje z gui="edgechromium". Tak powstal plik ~200 MB zamiast ~13 MB.
-# Pliki WebView2 zbiera hook dostarczany razem z pywebview (webview/__pyinstaller).
-$args = @(
-    "-m", "PyInstaller",
-    "--noconfirm",
-    "--onefile",
-    "--windowed",
-    "--name=UsageMonitor",
-    "--version-file=version.txt",
-    "--add-data=assets;assets",
-    "--add-data=web;web",
-    "--hidden-import=webview.platforms.edgechromium",
-    "--exclude-module=PyQt5",
-    "--exclude-module=PyQt6",
-    "--exclude-module=PySide2",
-    "--exclude-module=PySide6",
-    "--exclude-module=qtpy",
-    "--exclude-module=cefpython3",
-    "--exclude-module=gi",
-    "--exclude-module=tkinter",
-    "--exclude-module=PIL",
-    "--exclude-module=numpy",
-    "--exclude-module=pytest",
-    "--exclude-module=pydoc_data"
+param(
+    [switch]$Release
 )
-if (Test-Path "assets\icon.ico") { $args += "--icon=assets\icon.ico" }
-$args += "main.py"
 
-& $python @args
-if ($LASTEXITCODE -ne 0) { Write-Err "Kompilacja nie powiodla sie (kod: $LASTEXITCODE)"; exit 1 }
-Write-OK "Kompilacja zakonczona sukcesem."
+$ErrorActionPreference = "Stop"
+Set-Location -Path $PSScriptRoot
 
-# --- [3/4] Przeniesienie .exe ---
-Write-Step "[3/4] Przenoszenie pliku .exe..."
+$utf8 = [Text.UTF8Encoding]::new($false)
 
-$src = "dist\UsageMonitor.exe"
-if (-not (Test-Path $src)) { Write-Err "Nie znaleziono: $src"; exit 1 }
+function Write-Step($msg) { Write-Host "`n== $msg ==" -ForegroundColor Cyan }
 
-$execDir = "exec"
-if (-not (Test-Path $execDir)) { New-Item -ItemType Directory -Path $execDir | Out-Null }
-
-$dst = "$execDir\UsageMonitor-$version.exe"
-Move-Item -Path $src -Destination $dst -Force
-$sizeMB = [math]::Round((Get-Item $dst).Length / 1MB, 1)
-Write-OK "Plik przeniesiony -> $dst  ($sizeMB MB)"
-if ($sizeMB -gt 40) {
-    Write-Warn "Uwaga: .exe jest wiekszy niz oczekiwane ~13 MB. Sprawdz, czy w srodowisku"
-    Write-Warn "budowania nie ma PyQt / PySide / cefpython3 -- pywebview wciaga je jako backend."
+# git writes to stderr on "not a repository"; under Windows PowerShell 5.1 with
+# ErrorActionPreference=Stop that would abort the script, so isolate it.
+function Invoke-Git {
+    param([Parameter(ValueFromRemainingArguments)][string[]]$GitArgs)
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { return $null }
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $out = & git @GitArgs 2>$null
+        if ($LASTEXITCODE -ne 0) { return $null }
+        return $out
+    } catch {
+        return $null
+    } finally {
+        $ErrorActionPreference = $prev
+    }
 }
 
-# --- [4/4] Czyszczenie ---
-Write-Step "[4/4] Czyszczenie plikow tymczasowych..."
-foreach ($p in @("build", "dist", "UsageMonitor.spec")) {
-    if (Test-Path $p) { Remove-Item $p -Recurse -Force }
+# pip and PyInstaller log to stderr; same Windows PowerShell 5.1 problem as
+# above when the output is redirected. Only the exit code decides.
+# A plain function on purpose: no param() block, so "-m" reaches python via $args
+# instead of being parsed as a PowerShell parameter.
+function Invoke-Python {
+    $pyArgs = $args
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & python @pyArgs 2>&1 | ForEach-Object { "$_" } | Out-Host
+        return $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prev
+    }
 }
-Write-OK "Wyczyszczono."
 
-Write-Host ""
-Write-OK "[DONE] UsageMonitor-$version.exe -> .\$execDir"
-Write-Host ""
+# Values for later workflow steps (no-op outside GitHub Actions).
+function Set-ActionOutput($name, $value) {
+    if ($env:GITHUB_OUTPUT) {
+        [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "$name=$value`n", $utf8)
+    }
+}
+
+# --- channel ---
+$channel = if ($Release) { "release" } else { "dev" }
+if ($Release -and $env:GITHUB_ACTIONS -ne "true") {
+    Write-Error ("Release builds are made by GitHub Actions only: push the tag v<version> " +
+                 "(see README). Run build.ps1 without -Release for a dev build.")
+}
+
+# --- version from core/__init__.py ---
+$initText = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "core\__init__.py"), $utf8)
+if ($initText -notmatch '(?m)^APP_VERSION\s*=\s*"(\d+\.\d+\.\d+)"') {
+    Write-Error "APP_VERSION in core/__init__.py is missing or not x.y.z."
+}
+$Version = $Matches[1]
+
+# --- commit / dirty state ---
+$commit = Invoke-Git rev-parse --short=7 HEAD
+if (-not $commit) { $commit = "nogit" }
+$dirty = $false
+if ($commit -ne "nogit") {
+    $status = Invoke-Git status --porcelain --untracked-files=no
+    if ($status) { $dirty = $true }
+}
+if ($Release -and ($dirty -or $commit -eq "nogit")) {
+    Write-Error "A release build needs a clean git checkout (commit=$commit, dirty=$dirty)."
+}
+
+if ($Release) {
+    $buildId        = $commit
+    $displayVersion = $Version
+    $exeName        = "UsageMonitor-v$Version.exe"
+} else {
+    $buildId        = if ($dirty) { "$commit.dirty" } else { $commit }
+    $displayVersion = "$Version-dev+$buildId"
+    $exeName        = "UsageMonitor-v$Version-dev-$($buildId.Replace('.', '-')).exe"
+}
+
+$color = if ($Release) { "Green" } else { "Yellow" }
+Write-Host "UsageMonitor build - $channel v$displayVersion" -ForegroundColor $color
+if ($dirty) { Write-Host "Working tree has uncommitted changes (marked as .dirty)." -ForegroundColor Yellow }
+
+# --- python check ---
+if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+    Write-Error "Python not found on PATH."
+}
+
+$buildInfo   = Join-Path $PSScriptRoot "core\_build_info.py"
+$versionFile = Join-Path $PSScriptRoot "version_info.txt"
+$keepDist    = $false
+
+try {
+    # --- dependencies ---
+    Write-Step "Installing dependencies"
+    if ((Invoke-Python -m pip install --disable-pip-version-check -r requirements.txt) -ne 0) {
+        Write-Error "pip install (requirements) failed."
+    }
+    if ((Invoke-Python -m pip install --disable-pip-version-check -r requirements-build.txt) -ne 0) {
+        Write-Error "pip install (build tools) failed."
+    }
+
+    # --- build stamp read by core/__init__.py (removed again in finally) ---
+    Write-Step "Stamping build ($channel, $buildId)"
+    $stamp = @"
+# Generated by build.ps1 for the duration of a build - do not edit or commit.
+APP_CHANNEL = "$channel"
+APP_BUILD = "$buildId"
+"@
+    [IO.File]::WriteAllText($buildInfo, $stamp + "`n", $utf8)
+
+    # --- Windows version resource ---
+    $p  = $Version.Split('.')
+    $vv = "$($p[0]), $($p[1]), $($p[2]), 0"
+    if ($Release) {
+        $flags       = "0x0"
+        $description = "UsageMonitor - CPU/RAM usage monitor"
+        $comments    = "Release build from commit $commit"
+    } else {
+        $flags       = "0x2"   # VS_FF_PRERELEASE
+        $description = "UsageMonitor - CPU/RAM usage monitor (DEV build)"
+        $comments    = "Development build from commit $buildId - not an official release"
+    }
+    $versionInfo = @"
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers=($vv),
+    prodvers=($vv),
+    mask=0x3f, flags=$flags, OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo([
+      StringTable('040904B0', [
+        StringStruct('CompanyName', 'MAZNET Mateusz Mazur'),
+        StringStruct('FileDescription', '$description'),
+        StringStruct('FileVersion', '$displayVersion'),
+        StringStruct('InternalName', 'UsageMonitor'),
+        StringStruct('LegalCopyright', '(c) 2026 Mateusz Mazur'),
+        StringStruct('OriginalFilename', 'UsageMonitor.exe'),
+        StringStruct('ProductName', 'UsageMonitor'),
+        StringStruct('ProductVersion', '$displayVersion'),
+        StringStruct('Comments', '$comments')
+      ])
+    ]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ]
+)
+"@
+    [IO.File]::WriteAllText($versionFile, $versionInfo, $utf8)
+
+    # --- build ---
+    Write-Step "Running PyInstaller"
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue build, dist
+    if ((Invoke-Python -m PyInstaller --noconfirm --clean UsageMonitor.spec) -ne 0) {
+        Write-Error "PyInstaller build failed."
+    }
+
+    $exe = "dist\UsageMonitor.exe"
+    if (-not (Test-Path $exe)) { Write-Error "Build output not found: $exe" }
+
+    # --- move exe to exec/ ---
+    Write-Step "Moving executable"
+    $execDir = Join-Path $PSScriptRoot "exec"
+    New-Item -ItemType Directory -Force -Path $execDir | Out-Null
+    $target = Join-Path $execDir $exeName
+    # Move-Item -Force still refuses an existing target here, so clear it first
+    # (rebuilding the same commit must not fail). A running instance holds a
+    # lock on its own .exe - say so plainly instead of failing on Remove-Item.
+    if (Test-Path $target) {
+        $running = Get-Process -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -eq $target }
+        if ($running) {
+            $keepDist = $true
+            Write-Error "$exeName is running (PID $($running.Id -join ', ')). Close it and run the build again; the new build is waiting in dist\UsageMonitor.exe."
+        }
+        Remove-Item -Path $target -Force
+    }
+    Move-Item -Path $exe -Destination $target -Force
+
+    $sizeMB = [math]::Round((Get-Item $target).Length / 1MB, 1)
+    Write-Host "$exeName - $sizeMB MB" -ForegroundColor $color
+    if ($sizeMB -gt 40) {
+        Write-Host ("The .exe is much larger than the expected ~13 MB. Check the build machine " +
+                    "for PyQt / PySide / cefpython3 - pywebview pulls them in as backends.") -ForegroundColor Yellow
+    }
+
+    Set-ActionOutput "exe" $target
+    Set-ActionOutput "name" $exeName
+    Set-ActionOutput "version" $displayVersion
+    if ($env:GITHUB_STEP_SUMMARY) {
+        $summary = "### UsageMonitor $channel build`n`n| | |`n|---|---|`n| File | ``$exeName`` |`n| Version | ``$displayVersion`` |`n| Size | $sizeMB MB |`n| Commit | ``$commit`` |`n"
+        [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, $summary, $utf8)
+    }
+} finally {
+    # --- cleanup: build stamp + PyInstaller junk, even when the build failed ---
+    Write-Step "Cleaning up"
+    Remove-Item -Force -ErrorAction SilentlyContinue $buildInfo, $versionFile
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue build
+    if (-not $keepDist) { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue dist }
+    Get-ChildItem -Path $PSScriptRoot -Recurse -Directory -Filter "__pycache__" -ErrorAction SilentlyContinue |
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+Write-Host "`nDone -> $target" -ForegroundColor $color
