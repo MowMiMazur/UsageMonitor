@@ -83,11 +83,8 @@ UsageMonitor/
 ├── requirements.txt      # Zależności aplikacji
 ├── requirements-build.txt  # Narzędzia builda (przypięty PyInstaller)
 ├── UsageMonitor.spec     # Konfiguracja PyInstallera
-├── build.ps1             # Build dev (lokalnie) / build wydania (GitHub Actions)
-├── .github/
-│   ├── workflows/release.yml   # Build + szkic wydania po pushu tagu vX.Y.Z
-│   ├── scripts/release_notes.py  # Walidacja changelogu z tagu
-│   └── dependabot.yml
+├── build.ps1             # Skrypt budowania dla Windows (jedna komenda)
+├── .github/              # Automatyczne budowanie wydań (GitHub Actions)
 ├── assets/               # Ikona aplikacji
 ├── core/
 │   ├── api.py            # Most JS <-> Python (js_api)
@@ -154,69 +151,21 @@ sieci lub błąd API nie pokazuje niczego.
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-Lokalnie skrypt buduje wyłącznie **wersję deweloperską**, wyraźnie oznaczoną. Numer wersji bierze z
-`APP_VERSION` w `core/__init__.py` (jedyne źródło prawdy, build go nie zmienia). Oznaczenie dev
-pojawia się:
+Skrypt instaluje potrzebne zależności i tworzy plik `.exe` w katalogu `exec/`. Program zbudowany
+samodzielnie jest oznaczony jako wersja deweloperska: ma dopisek `-dev` przy numerze wersji i `[DEV]`
+w tytule okna. Oficjalne wydania znajdziesz w zakładce
+[Releases](https://github.com/MowMiMazur/UsageMonitor/releases).
 
-- w nazwie pliku: `exec/UsageMonitor-v2.0.2-dev-<commit>[-dirty].exe`;
-- w aplikacji: `v2.0.2-dev+<commit>` w stopce (wyróżnione), w raportach i w tytule okna z dopiskiem `[DEV]`;
-- we właściwościach pliku: opis „(DEV build)”, flaga pre-release, commit w komentarzu.
+### Czy pobrany plik jest oryginalny?
 
-`dirty` oznacza niezacommitowane zmiany w śledzonych plikach. Uruchomienie ze źródeł
-(`python main.py`) też liczy się jako dev. Sprawdzanie aktualizacji wysyła zawsze czyste `APP_VERSION`.
+Oficjalne wydania są budowane automatycznie przez GitHub Actions, bezpośrednio z kodu w tym
+repozytorium. Do każdego wydania dołączona jest suma kontrolna SHA-256 (plik `.sha256`) oraz podpisane
+poświadczenie pochodzenia.
 
-### Wydawanie wersji
-
-Wydanie buduje tylko GitHub Actions ([.github/workflows/release.yml](.github/workflows/release.yml)),
-po wypchnięciu **adnotowanego** tagu `vX.Y.Z`. Treść tagu to changelog i jednocześnie opis wydania.
-Workflow tworzy **szkic** wydania, który publikujesz ręcznie po sprawdzeniu pliku.
-
-1. Podnieś `APP_VERSION` w `core/__init__.py`, zrób commit i push na `main`.
-2. Napisz changelog do `notes.md` i sprawdź go:
-   `python .github/scripts/release_notes.py v2.0.3 --file notes.md`
-3. `git tag -a v2.0.3 --cleanup=whitespace -F notes.md`, potem `git push origin v2.0.3`
-4. Gdy workflow się zazieleni: sprawdź szkic, a potem kliknij *Publish release*.
-
-Workflow sprawdza, że tag zgadza się z `APP_VERSION` i wskazuje commit leżący na `main`, oraz waliduje
-changelog. Potem buduje `UsageMonitor-v2.0.3.exe` z sumą `.sha256` i atestacją pochodzenia (Sigstore).
-Opublikowanego wydania nie nadpisuje, odświeża tylko szkic.
-
-> **Pułapka:** `git tag -a -F notes.md` domyślnie (`--cleanup=strip`) usuwa linie zaczynające się od
-> `#`, czyli wszystkie nagłówki. Zawsze używaj `--cleanup=whitespace`.
-
-Format changelogu: sekcje są opcjonalne, ale muszą wystąpić w tej kolejności i takie same w obu
-językach. Punkty zaczynają się od `* `.
-
-```markdown
-# [v2.0.3]
-
-## Polski
-
-### Zmiany krytyczne
-* …
-### Nowości
-* …
-### Poprawki
-* …
-
----
-
-## English
-
-### Critical changes
-* …
-### New features
-* …
-### Fixes
-* …
-```
-
-Weryfikacja pobranego pliku:
-
-```bash
-sha256sum -c UsageMonitor-v2.0.3.exe.sha256
-gh attestation verify UsageMonitor-v2.0.3.exe -R MowMiMazur/UsageMonitor
-```
+- Suma kontrolna: wynik polecenia `Get-FileHash UsageMonitor-v2.0.3.exe` w PowerShellu musi być taki
+  sam jak zawartość pliku `UsageMonitor-v2.0.3.exe.sha256` (wielkość liter nie ma znaczenia).
+- Poświadczenie pochodzenia (wymaga [GitHub CLI](https://cli.github.com/)):
+  `gh attestation verify UsageMonitor-v2.0.3.exe -R MowMiMazur/UsageMonitor`
 
 ### Licencja
 
@@ -294,11 +243,8 @@ UsageMonitor/
 ├── requirements.txt      # App dependencies
 ├── requirements-build.txt  # Build tools (pinned PyInstaller)
 ├── UsageMonitor.spec     # PyInstaller configuration
-├── build.ps1             # Dev build (local) / release build (GitHub Actions)
-├── .github/
-│   ├── workflows/release.yml   # Build + draft release on a vX.Y.Z tag push
-│   ├── scripts/release_notes.py  # Validates the changelog in the tag
-│   └── dependabot.yml
+├── build.ps1             # One-command Windows build script
+├── .github/              # Automated release builds (GitHub Actions)
 ├── assets/               # App icon
 ├── core/
 │   ├── api.py            # JS <-> Python bridge (js_api)
@@ -363,47 +309,21 @@ offline machine or an API error shows nothing.
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-Locally the script builds a **development build** only, clearly marked. The version number comes
-from `APP_VERSION` in `core/__init__.py` (the single source of truth, never changed by the build).
-The dev mark shows:
+The script installs the required dependencies and writes an `.exe` to the `exec/` folder. A program
+you build yourself is marked as a development build: it has a `-dev` suffix on the version number and
+`[DEV]` in the window title. Official releases are on the
+[Releases](https://github.com/MowMiMazur/UsageMonitor/releases) page.
 
-- in the file name: `exec/UsageMonitor-v2.0.2-dev-<commit>[-dirty].exe`;
-- in the app: `v2.0.2-dev+<commit>` in the footer (highlighted), in reports, and in the window title with `[DEV]`;
-- in the file properties: "(DEV build)" description, pre-release flag, the commit in the comments.
+### Is my download genuine?
 
-`dirty` means uncommitted changes to tracked files. Running from source (`python main.py`) also
-counts as dev. The update check always sends the plain `APP_VERSION`.
+Official releases are built automatically by GitHub Actions, straight from the code in this
+repository. Every release comes with a SHA-256 checksum (the `.sha256` file) and a signed provenance
+attestation.
 
-### Releasing
-
-Releases are built only by GitHub Actions
-([.github/workflows/release.yml](.github/workflows/release.yml)) after an **annotated** `vX.Y.Z` tag is
-pushed. The tag message is the changelog and the release description. The workflow creates a
-**draft** release, which you publish by hand after checking the file.
-
-1. Bump `APP_VERSION` in `core/__init__.py`, commit, and push to `main`.
-2. Write the changelog to `notes.md` and check it:
-   `python .github/scripts/release_notes.py v2.0.3 --file notes.md`
-3. `git tag -a v2.0.3 --cleanup=whitespace -F notes.md`, then `git push origin v2.0.3`
-4. Once the workflow is green: review the draft, then press *Publish release*.
-
-The workflow checks that the tag matches `APP_VERSION` and points at a commit on `main`, and
-validates the changelog. It then builds `UsageMonitor-v2.0.3.exe` with a `.sha256` checksum and a
-build-provenance attestation (Sigstore). It never overwrites a published release; it only refreshes
-a draft.
-
-> **Pitfall:** `git tag -a -F notes.md` (default `--cleanup=strip`) drops every line starting with
-> `#`, i.e. all headings. Always pass `--cleanup=whitespace`.
-
-Changelog format: see the template in the Polish section above. Sections are optional, but must
-appear in that order and be the same in both languages. Bullets start with `* `.
-
-Verifying a download:
-
-```bash
-sha256sum -c UsageMonitor-v2.0.3.exe.sha256
-gh attestation verify UsageMonitor-v2.0.3.exe -R MowMiMazur/UsageMonitor
-```
+- Checksum: the output of `Get-FileHash UsageMonitor-v2.0.3.exe` in PowerShell must match the
+  contents of `UsageMonitor-v2.0.3.exe.sha256` (letter case does not matter).
+- Provenance (requires the [GitHub CLI](https://cli.github.com/)):
+  `gh attestation verify UsageMonitor-v2.0.3.exe -R MowMiMazur/UsageMonitor`
 
 ### License
 
