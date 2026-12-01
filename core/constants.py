@@ -10,12 +10,32 @@ AUTHOR_URL = "https://maznet.pl"
 WINDOW_WIDTH = 760
 WINDOW_HEIGHT = 800
 
-# --- Update check (maznet.pl public API) ---
-UPDATE_SLUG = "usagemonitor"
-UPDATE_API_URL = "https://maznet.pl/api/v1/updates"
-UPDATE_FALLBACK_PAGE = f"{AUTHOR_URL}/aplikacje/{UPDATE_SLUG}"
-UPDATE_TIMEOUT = 8          # seconds for a single HTTP request
-UPDATE_MIN_INTERVAL = 3600       # don't hit the network more often than this
+# --- Updates (maznet.pl API v2, core/updater) ---
+# Pinned configuration from the maznet.pl panel. Public keys only - nothing secret.
+# Further keys are accepted only when endorsed by a key already trusted
+# (core/updater/trust.py); this list is the starting point of that chain.
+UPDATE_CONFIG = {
+    "api": "https://maznet.pl/api/v2",
+    "issuer": "https://maznet.pl",
+    "product": "2a96844e9191fb62",
+    "access": "public",
+    "keys": [
+        {
+            "kid": "k4.pid.lmIOppOlF-76B37SaboXCmqB9VPqNS4fYAYx3o4oV_ia",
+            "use": "release",
+            "public": "k4.public.hQziOLC0adMxejp-T-rUz_KLfpA9sKv48e9lQ2k1eIs",
+        },
+    ],
+}
+UPDATE_PAGE = f"{AUTHOR_URL}/aplikacje/usagemonitor"   # fallback when the API gives none
+UPDATE_TIMEOUT = 15              # seconds, one API request
+UPDATE_DOWNLOAD_TIMEOUT = 60     # seconds without data while downloading
+UPDATE_CHECK_INTERVAL = 24 * 3600
+UPDATE_CHECK_JITTER = 3600       # random extra delay on top of the daily check
+UPDATE_KEYS_INTERVAL = 24 * 3600
+UPDATE_KEYS_MIN_INTERVAL = 3600  # unknown kid: refresh /keys at most this often
+UPDATE_READY_TIMEOUT = 60        # new version must report "ready" within this
+UPDATE_SELFTEST_TIMEOUT = 60
 
 
 def get_full_version():

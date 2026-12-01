@@ -7,7 +7,9 @@ datas = [("web", "web"), ("assets", "assets")]
 binaries = []
 # The WebView2 backend is imported lazily by pywebview; the hook shipped with
 # pywebview (webview/__pyinstaller) collects its DLLs.
-hiddenimports = ["webview.platforms.edgechromium"]
+# PyNaCl's compiled _sodium module imports _cffi_backend from C, which the
+# import scanner cannot see.
+hiddenimports = ["webview.platforms.edgechromium", "_cffi_backend"]
 
 # NOTE: no collect_all("webview") here (unlike Loki.spec). It imports EVERY
 # pywebview backend (qt / gtk / cef); with PyQt, PySide or cefpython3 present

@@ -1,2 +1,4 @@
 pywebview
 psutil
+# Ed25519 signatures of updates (core/updater)
+pynacl

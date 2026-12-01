@@ -44,7 +44,7 @@
     UMi18n.onChange(onLangChange);
     setStatus("ready", false);
     wireEvents();
-    UMUpdates.init({ openUrl: openExternal });
+    UMUpdates.init({ openUrl: openExternal, toast: toast });
     renderTargetChip();
     if (window.pywebview && window.pywebview.api) onApiReady();
     else window.addEventListener("pywebviewready", onApiReady);
@@ -64,7 +64,7 @@
       a.addEventListener("click", (e) => { e.preventDefault(); state.api.open_url(info.author_url); });
     } catch (e) { /* running without a backend (preview) */ }
 
-    try { state.api.start_update_check(); } catch (e) {}
+    UMUpdates.connect(state.api);
   }
 
   function onLangChange(lang) {
@@ -103,9 +103,11 @@
   }
 
   let toastTimer = null;
-  function toast(msg) {
+  // `info`: a neutral message (accent edge) instead of an error.
+  function toast(msg, info) {
     const el = $("#toast");
     el.textContent = msg;
+    el.classList.toggle("is-info", !!info);
     el.classList.add("is-show");
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => el.classList.remove("is-show"), 4200);

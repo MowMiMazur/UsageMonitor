@@ -100,7 +100,9 @@ if ($Release -and ($dirty -or $commit -eq "nogit")) {
 if ($Release) {
     $buildId        = $commit
     $displayVersion = $Version
-    $exeName        = "UsageMonitor-v$Version.exe"
+    # <name>-<X.Y.Z>-<platform>.<ext>: the maznet.pl update server maps release
+    # files to platforms by this name. Release builds run on windows-latest (x64).
+    $exeName        = "UsageMonitor-$Version-windows-x86_64.exe"
 } else {
     $buildId        = if ($dirty) { "$commit.dirty" } else { $commit }
     $displayVersion = "$Version-dev+$buildId"

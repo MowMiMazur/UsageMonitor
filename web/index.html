@@ -112,7 +112,7 @@
     <!-- Footer -->
     <footer class="footer">
       <div>
-        <span data-i18n="footer.version">Wersja</span> <span class="v" id="footer-version">—</span><button type="button" class="update-chip" id="update-chip" hidden><span class="dot"></span><span id="update-chip-text"></span></button> · <span data-i18n="footer.madeBy">Stworzone z ♥ przez</span> <a id="footer-author" href="#">MAZNET</a>
+        <span data-i18n="footer.version">Wersja</span> <button type="button" class="v version-check" id="footer-version">—</button><button type="button" class="update-chip" id="update-chip" hidden><span class="dot"></span><span id="update-chip-text"></span></button> · <span data-i18n="footer.madeBy">Stworzone z ♥ przez</span> <a id="footer-author" href="#">MAZNET</a>
       </div>
     </footer>
   </div>
@@ -177,22 +177,25 @@
           </span>
         </div>
         <p class="update-meta" id="update-meta" hidden></p>
-        <a class="update-direct" id="update-direct" href="#" hidden>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /><path d="M12 15V3" /></svg>
-          <span id="update-direct-name"></span>
-        </a>
+        <div class="update-progress" id="update-progress" hidden><span id="update-progress-bar"></span></div>
+        <p class="update-note" id="update-note" hidden></p>
+        <p class="update-path" id="update-path" hidden></p>
       </div>
 
       <div class="modal-foot update-foot">
-        <label class="update-skip">
+        <label class="update-skip" id="update-auto-row">
+          <input type="checkbox" id="update-auto" />
+          <span data-i18n="update.auto">Instaluj aktualizacje automatycznie</span>
+        </label>
+        <label class="update-skip" id="update-skip-row">
           <input type="checkbox" id="update-skip" />
-          <span id="update-skip-label" data-i18n="update.skip">Nie przypominaj o tej wersji</span>
+          <span data-i18n="update.skip">Nie przypominaj o tej wersji</span>
         </label>
         <div class="update-buttons">
           <button class="btn btn--ghost" id="update-later" data-i18n="update.btnLater">Przypomnij później</button>
           <button class="btn btn--primary" id="update-get">
-            <span data-i18n="update.btnPage">Pobierz aktualizację</span>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></svg>
+            <span id="update-get-label" data-i18n="update.btnInstall">Zainstaluj teraz</span>
+            <svg id="update-get-ext" hidden width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></svg>
           </button>
         </div>
       </div>

@@ -56,6 +56,7 @@ w niezmienionej postaci między aplikacją a eksportowanymi plikami.
 | Python    | 3.11+     |
 | pywebview | najnowsza |
 | psutil    | najnowsza |
+| PyNaCl    | najnowsza |
 
 > W systemie Windows pywebview korzysta ze środowiska **Edge WebView2**, preinstalowanego w Windows 10/11.
 
@@ -86,12 +87,14 @@ UsageMonitor/
 ├── build.ps1             # Skrypt budowania dla Windows (jedna komenda)
 ├── .github/              # Automatyczne budowanie wydań (GitHub Actions)
 ├── assets/               # Ikona aplikacji
+├── tests/                # Testy (python -m unittest discover -s tests)
 ├── core/
 │   ├── api.py            # Most JS <-> Python (js_api)
 │   ├── monitor.py        # Pętla próbkowania (wątek w tle, bez zależności GUI)
 │   ├── report.py         # Buduje samodzielny raport HTML
 │   ├── group.py          # Rozwiązywanie grupy procesów (nazwa / drzewo / zestaw)
-│   ├── updates.py        # Sprawdzanie nowej wersji (API maznet.pl, cache + ETag)
+│   ├── updater/          # Podpisane aktualizacje (API maznet.pl): weryfikacja, pobieranie, podmiana
+│   ├── selftest.py       # Próbne uruchomienie nowej wersji (--self-test)
 │   ├── constants.py
 │   └── utils.py          # Ścieżki zasobów, katalog danych i lista procesów
 └── web/                  # Cały interfejs użytkownika
@@ -103,7 +106,7 @@ UsageMonitor/
         ├── i18n.js       # Wspólny słownik PL/EN (aplikacja + raport)
         ├── charts.js     # Wspólny silnik wykresów SVG
         ├── report.js     # Wspólny generator raportu i podsumowania
-        ├── updates.js    # Modal i plakietka informujące o aktualizacji
+        ├── updates.js    # Okno aktualizacji i plakietka w stopce
         └── app.js        # Logika powłoki aplikacji
 ```
 
@@ -136,14 +139,24 @@ w łącznym obciążeniu CPU.
 > biblioteki i pamięć, więc ta sama pamięć bywa policzona wielokrotnie i wynik jest zawyżony.
 > Raport zaznacza to przy wykresie RAM.
 
-### Sprawdzanie aktualizacji
+### Aktualizacje
 
-Po starcie aplikacja pyta publiczne API `https://maznet.pl/api/v1/updates/usagemonitor` o najnowszą
-wersję. Zapytanie idzie w osobnym wątku, bez tokenów i bez ciasteczek; odpowiedź trafia do cache
-(`%LOCALAPPDATA%\UsageMonitor\update-cache.json`) razem z nagłówkiem `ETag`, więc kolejne sprawdzenia
-kończą się kodem 304. Sieć jest odpytywana najwyżej raz na godzinę, a limit 429 jest respektowany.
-Gdy dostępna jest nowsza wersja, pojawia się modal oraz plakietka przy numerze wersji w stopce; brak
-sieci lub błąd API nie pokazuje niczego.
+Oficjalna wersja programu aktualizuje się sama. Raz na dobę (i po kliknięciu numeru wersji w stopce)
+sprawdza na serwerze maznet.pl, czy jest nowsze wydanie. Jeśli tak, pobiera je w tle, sprawdza podpis
+cyfrowy i sumę kontrolną, uruchamia próbnie i zostawia gotowe do instalacji. Nowa wersja instaluje się
+przy następnym uruchomieniu programu albo od razu po kliknięciu **Uruchom ponownie teraz**.
+
+- Instalowane jest wyłącznie wydanie podpisane kluczem MAZNET; plik, który nie zgadza się z podpisem,
+  jest usuwany. Program nigdy nie instaluje starszej wersji niż obecna.
+- Jeśli nowa wersja nie uruchomi się poprawnie, program sam wraca do poprzedniej i nie próbuje już
+  instalować tej wersji automatycznie.
+- Automatyczną instalację można wyłączyć w oknie aktualizacji (**Instaluj aktualizacje automatycznie**);
+  wtedy program tylko informuje o nowej wersji i instaluje ją na żądanie.
+- Jeśli program leży w folderze, w którym nie może nic zmieniać (np. `Program Files`), nie zaktualizuje
+  się sam: na Twoją prośbę pobierze sprawdzoną nową wersję do folderu **Pobrane**, a Ty podmienisz plik.
+  Uruchomiony jako administrator zaktualizuje się automatycznie także tam.
+- Wersje deweloperskie nie aktualizują się same, tylko wskazują stronę z nową wersją.
+- Dziennik aktualizacji: `%LOCALAPPDATA%\UsageMonitor\update.log`.
 
 ### Budowanie pliku wykonywalnego
 
@@ -162,10 +175,11 @@ Oficjalne wydania są budowane automatycznie przez GitHub Actions, bezpośrednio
 repozytorium. Do każdego wydania dołączona jest suma kontrolna SHA-256 (plik `.sha256`) oraz podpisane
 poświadczenie pochodzenia.
 
-- Suma kontrolna: wynik polecenia `Get-FileHash UsageMonitor-v2.0.3.exe` w PowerShellu musi być taki
-  sam jak zawartość pliku `UsageMonitor-v2.0.3.exe.sha256` (wielkość liter nie ma znaczenia).
+- Suma kontrolna: wynik polecenia `Get-FileHash UsageMonitor-<wersja>-windows-x86_64.exe` w PowerShellu
+  musi być taki sam jak zawartość pliku `UsageMonitor-<wersja>-windows-x86_64.exe.sha256` (wielkość liter
+  nie ma znaczenia).
 - Poświadczenie pochodzenia (wymaga [GitHub CLI](https://cli.github.com/)):
-  `gh attestation verify UsageMonitor-v2.0.3.exe -R MowMiMazur/UsageMonitor`
+  `gh attestation verify UsageMonitor-<wersja>-windows-x86_64.exe -R MowMiMazur/UsageMonitor`
 
 ### Licencja
 
@@ -216,6 +230,7 @@ The chart engine and report renderer are shared verbatim between the live app an
 | Python     | 3.11+   |
 | pywebview  | latest  |
 | psutil     | latest  |
+| PyNaCl     | latest  |
 
 > On Windows, pywebview uses the **Edge WebView2** runtime, preinstalled on Windows 10/11.
 
@@ -246,12 +261,14 @@ UsageMonitor/
 ├── build.ps1             # One-command Windows build script
 ├── .github/              # Automated release builds (GitHub Actions)
 ├── assets/               # App icon
+├── tests/                # Tests (python -m unittest discover -s tests)
 ├── core/
 │   ├── api.py            # JS <-> Python bridge (js_api)
 │   ├── monitor.py        # Sampling loop (background thread, no GUI deps)
 │   ├── report.py         # Builds the self-contained HTML report
 │   ├── group.py          # Process-group resolution (name / tree / set)
-│   ├── updates.py        # Version check (maznet.pl API, cache + ETag)
+│   ├── updater/          # Signed updates (maznet.pl API): verify, download, swap
+│   ├── selftest.py       # Trial run of a new version (--self-test)
 │   ├── constants.py
 │   └── utils.py          # Resource paths, data dir & process list
 └── web/                  # The entire user interface
@@ -263,7 +280,7 @@ UsageMonitor/
         ├── i18n.js       # Shared PL/EN dictionary (app + report)
         ├── charts.js     # Shared SVG chart engine
         ├── report.js     # Shared report/summary renderer
-        ├── updates.js    # Update modal & footer badge
+        ├── updates.js    # Update dialog & footer badge
         └── app.js        # App-shell logic
 ```
 
@@ -294,14 +311,24 @@ group's total CPU load.
 > libraries and memory, so the same pages get counted more than once and the figure runs high. The
 > report flags this next to the RAM chart.
 
-### Update check
+### Updates
 
-On start-up the app asks the public API `https://maznet.pl/api/v1/updates/usagemonitor` for the latest
-version. The request runs on its own thread, with no tokens and no cookies; the response is cached
-(`%LOCALAPPDATA%\UsageMonitor\update-cache.json`) together with its `ETag`, so follow-up checks end in
-a 304. The network is polled at most once an hour and a 429 back-off is honoured. When a newer
-version exists, a modal appears along with a badge next to the version number in the footer; an
-offline machine or an API error shows nothing.
+The official build keeps itself up to date. Once a day (and when you click the version number in the
+footer) it asks the maznet.pl server for a newer release. If there is one, it downloads it in the
+background, checks its digital signature and checksum, gives it a trial run and keeps it ready. The new
+version is installed the next time you start the program, or right away when you click **Restart now**.
+
+- Only releases signed with the MAZNET key are installed; a file that does not match its signature is
+  deleted. The program never installs a version older than the current one.
+- If the new version does not start properly, the program goes back to the previous one on its own and
+  does not try to install that version automatically again.
+- Automatic installation can be switched off in the update dialog (**Install updates automatically**);
+  the program then only tells you about a new version and installs it when you ask.
+- If the program sits in a folder it cannot change (e.g. `Program Files`), it cannot update itself:
+  when you ask, it saves the verified new version to your **Downloads** folder and you swap the file.
+  Run as administrator, it updates automatically there too.
+- Development builds do not update themselves; they only point you to the download page.
+- Update log: `%LOCALAPPDATA%\UsageMonitor\update.log`.
 
 ### Building an executable
 
@@ -320,10 +347,10 @@ Official releases are built automatically by GitHub Actions, straight from the c
 repository. Every release comes with a SHA-256 checksum (the `.sha256` file) and a signed provenance
 attestation.
 
-- Checksum: the output of `Get-FileHash UsageMonitor-v2.0.3.exe` in PowerShell must match the
-  contents of `UsageMonitor-v2.0.3.exe.sha256` (letter case does not matter).
+- Checksum: the output of `Get-FileHash UsageMonitor-<version>-windows-x86_64.exe` in PowerShell must
+  match the contents of `UsageMonitor-<version>-windows-x86_64.exe.sha256` (letter case does not matter).
 - Provenance (requires the [GitHub CLI](https://cli.github.com/)):
-  `gh attestation verify UsageMonitor-v2.0.3.exe -R MowMiMazur/UsageMonitor`
+  `gh attestation verify UsageMonitor-<version>-windows-x86_64.exe -R MowMiMazur/UsageMonitor`
 
 ### License
 

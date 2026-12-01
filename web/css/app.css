@@ -319,6 +319,12 @@ body {
   font-size: 11.5px;
 }
 .footer .v { font-family: var(--mono); }
+/* The version doubles as the "check for updates" button. */
+.footer .version-check {
+  appearance: none; background: none; border: 0; padding: 0; margin: 0;
+  font-size: inherit; color: inherit; cursor: pointer;
+}
+.footer .version-check:hover { color: var(--accent); }
 /* Development build (anything not built by the release workflow) */
 .footer .v.is-dev {
   color: #e39a6b; border: 1px solid rgba(227,154,107,0.45); border-radius: 4px;
@@ -419,21 +425,42 @@ body {
   font-size: 12px;
   color: var(--muted);
 }
-.update-direct {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  margin-top: 12px;
-  width: 100%;
-  justify-content: center;
-  font-family: var(--mono);
-  font-size: 11.5px;
-  color: var(--text-2);
-  text-decoration: none;
-  cursor: pointer;
+.update-progress {
+  margin: 12px 0 0;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
 }
-.update-direct:hover { color: var(--accent); }
-.update-direct[hidden] { display: none; }
+.update-progress[hidden] { display: none; }
+.update-progress span {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+  transition: width .3s;
+}
+.update-note {
+  margin: 12px 0 0;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.update-path {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border-soft);
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-2);
+  overflow-wrap: break-word;
+  text-align: center;
+  user-select: text;
+}
+.update-note[hidden], .update-meta[hidden], .update-path[hidden] { display: none; }
 
 /* Column layout: the PL/EN button labels never fit beside the checkbox on one row. */
 .update-foot { flex-direction: column; align-items: stretch; gap: 13px; padding-top: 16px; }
@@ -449,6 +476,7 @@ body {
   user-select: none;
 }
 .update-skip:hover { color: var(--text-2); }
+.update-skip[hidden], .update-buttons svg[hidden] { display: none; }
 .update-skip input { accent-color: var(--accent); width: 13px; height: 13px; cursor: pointer; margin: 0; flex: 0 0 auto; }
 
 /* Toast */
@@ -462,6 +490,7 @@ body {
   opacity: 0; pointer-events: none; transition: all .25s; z-index: 60;
 }
 .toast.is-show { opacity: 1; transform: translate(-50%, 0); }
+.toast.is-info { border-left-color: var(--accent); }
 
 @media (max-width: 560px) {
   .monitor-live-tiles { grid-template-columns: 1fr; }

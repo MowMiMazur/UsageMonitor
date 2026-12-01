@@ -1,10 +1,8 @@
 import os
 import json
-import threading
 import webbrowser
 import subprocess
 
-from core import updates
 from core.group import ProcessGroup
 from core.monitor import Monitor
 from core.report import write_html_log
@@ -15,11 +13,11 @@ from core.constants import get_full_version, VERSION, AUTHOR_NAME, AUTHOR_URL
 class Api:
     """JS <-> Python bridge exposed to the webview as js_api."""
 
-    def __init__(self):
+    def __init__(self, updater):
         self._window = None
         self._monitor = None
         self._lang = "pl"
-        self._update_thread = None
+        self._updater = updater  # private: pywebview exposes public attributes to JS
 
     def set_window(self, window):
         self._window = window
@@ -36,21 +34,38 @@ class Api:
             "author_url": AUTHOR_URL,
         }
 
-    def start_update_check(self, force=False):
-        """Kick off the version check off-thread; the result arrives via UM.onUpdate."""
-        if self._update_thread and self._update_thread.is_alive():
-            return {"ok": True, "pending": True}
-        thread = threading.Thread(target=self._run_update_check, args=(bool(force),), daemon=True)
-        self._update_thread = thread
-        thread.start()
-        return {"ok": True, "pending": True}
+    # --- updates (core/updater) ---
 
-    def _run_update_check(self, force):
-        try:
-            result = updates.check(force=force)
-        except Exception as e:  # the check must never take the app down
-            result = {"ok": False, "error": "network", "detail": str(e)}
-        self._js(f"window.UM && UM.onUpdate({json.dumps(result, ensure_ascii=False)});")
+    def start_update_check(self, force=False):
+        """Start the daily schedule; `force` checks right away. Returns the current status;
+        later changes arrive through UM.onUpdate."""
+        status = self._updater.start(notify=self._push_update)
+        if force:
+            self._updater.check_now()
+        return status
+
+    def install_update(self):
+        """Download, verify and stage the offered version (automatic updates switched off)."""
+        self._updater.request_install()
+        return self._updater.status()
+
+    def download_update(self):
+        """Program folder is read-only: save the new version to the Downloads folder."""
+        self._updater.request_download()
+        return self._updater.status()
+
+    def set_update_auto(self, on):
+        return self._updater.set_auto(bool(on))
+
+    def restart_to_update(self):
+        """Close the window; main.py installs the staged version and starts it."""
+        result = self._updater.request_restart(monitor_running=self._monitor is not None)
+        if result.get("ok") and self._window is not None:
+            self._window.destroy()
+        return result
+
+    def _push_update(self, status):
+        self._js(f"window.UM && UM.onUpdate({json.dumps(status, ensure_ascii=False)});")
 
     def get_process_list(self):
         return [{"pid": pid, "ppid": ppid, "name": name} for pid, ppid, name in get_process_list()]

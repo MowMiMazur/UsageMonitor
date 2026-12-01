@@ -1,8 +1,8 @@
 # Release pipeline: push an annotated tag vX.Y.Z whose message holds the
 # changelog (see README / .github/scripts/release_notes.py for the layout).
 #
-#   build    (read-only token) checks the tag, validates the notes, builds the
-#            release executable and its SHA-256 checksum.
+#   build    (read-only token) checks the tag, validates the notes, runs the
+#            tests, builds the release executable and its SHA-256 checksum.
 #   publish  (write token, "release" environment) signs build provenance and
 #            creates a DRAFT GitHub release with the tag's notes and the files.
 #
@@ -75,6 +75,16 @@ jobs:
           python .github/scripts/release_notes.py $env:TAG --out "$env:RUNNER_TEMP/release/release-notes.md"
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+      # Updater tests (signatures, anti-rollback, back-off, rollback): a release
+      # that cannot update itself safely is not built.
+      - name: Tests
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check -r requirements.txt
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python -m unittest discover -s tests -v
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Build
         id: build
         shell: pwsh
@@ -124,7 +134,7 @@ jobs:
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/UsageMonitor-v*.exe
+          subject-path: dist/UsageMonitor-*-windows-x86_64.exe
 
       - name: Create draft release
         env:
@@ -134,7 +144,7 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
-          files=(UsageMonitor-v*.exe UsageMonitor-v*.exe.sha256)
+          files=(UsageMonitor-*-windows-x86_64.exe UsageMonitor-*-windows-x86_64.exe.sha256)
 
           if state=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null); then
             if [ "$state" != "true" ]; then
